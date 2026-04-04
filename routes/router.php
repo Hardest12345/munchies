@@ -3,8 +3,14 @@ class Router {
     private $routes = [];
     private $params = [];
     private $notFoundCallback;
+    private $basePath = '';
+
+    public function __construct($basePath = '') {
+        $this->basePath = rtrim($basePath, '/');
+    }
 
     public function add($route, $callback, $method = 'GET') {
+        $route = ltrim($route, '/');
         $this->routes[] = [
             'route' => $route,
             'callback' => $callback,
@@ -16,34 +22,43 @@ class Router {
         $this->add($route, $callback, 'GET');
     }
 
-    public function post($route, $callback) {
-        $this->add($route, $callback, 'POST');
-    }
-
-    public function put($route, $callback) {
-        $this->add($route, $callback, 'PUT');
-    }
-
-    public function delete($route, $callback) {
-        $this->add($route, $callback, 'DELETE');
-    }
-
     public function setNotFound($callback) {
         $this->notFoundCallback = $callback;
     }
 
     public function run() {
-        $url = isset($_GET['url']) ? rtrim($_GET['url'], '/') : '';
+        // Dapatkan URL dari query string
+        $url = isset($_GET['url']) ? $_GET['url'] : '';
+        
+        // Jika tidak ada parameter url, parse dari REQUEST_URI
+        if (empty($url)) {
+            $requestUri = $_SERVER['REQUEST_URI'];
+            $scriptName = $_SERVER['SCRIPT_NAME'];
+            
+            // Hapus script name dan base path dari URI
+            $url = str_replace($scriptName, '', $requestUri);
+            $url = str_replace('/munchiesv2', '', $url);
+            $url = strtok($url, '?');
+            $url = ltrim($url, '/');
+        }
+        
+        // Bersihkan URL
+        $url = trim($url, '/');
         $url = filter_var($url, FILTER_SANITIZE_URL);
-        $urlParts = explode('/', $url);
-
+        
+        // Split URL
+        $urlParts = empty($url) ? [] : explode('/', $url);
         $requestMethod = $_SERVER['REQUEST_METHOD'];
 
+        // Debug (hapus setelah selesai)
+        // echo "<!-- Debug: URL='$url', Method='$requestMethod' -->\n";
+
         foreach ($this->routes as $route) {
-            $routeParts = explode('/', trim($route['route'], '/'));
+            $routePath = $route['route'];
+            $routeParts = empty($routePath) ? [] : explode('/', $routePath);
             
-            // Cek method HTTP
-            if ($route['method'] !== $requestMethod) {
+            // Cek method
+            if ($route['method'] !== $requestMethod && $route['method'] !== 'ANY') {
                 continue;
             }
 
@@ -56,12 +71,9 @@ class Router {
             $match = true;
 
             for ($i = 0; $i < count($routeParts); $i++) {
-                // Jika parameter (diawali dengan {})
                 if (preg_match('/^{(.+)}$/', $routeParts[$i], $matches)) {
                     $params[$matches[1]] = $urlParts[$i];
-                } 
-                // Jika bukan parameter, harus sama persis
-                elseif ($routeParts[$i] !== $urlParts[$i]) {
+                } elseif ($routeParts[$i] !== $urlParts[$i]) {
                     $match = false;
                     break;
                 }
@@ -75,45 +87,36 @@ class Router {
                 } elseif (is_string($route['callback'])) {
                     $this->callController($route['callback'], $params);
                 }
-                return;
+                return true;
             }
         }
 
-        // 404 Not Found
+        $this->handleNotFound();
+        return false;
+    }
+
+    private function handleNotFound() {
         if ($this->notFoundCallback) {
             call_user_func($this->notFoundCallback);
         } else {
             header("HTTP/1.0 404 Not Found");
-            echo "404 - Halaman tidak ditemukan";
+            echo "<h1>404 - Halaman tidak ditemukan</h1>";
         }
     }
 
     private function callController($controllerString, $params = []) {
         list($controllerName, $method) = explode('@', $controllerString);
-        
-        $controllerFile = __DIR__ . '/controllers/' . $controllerName . '.php';
+        $controllerFile = __DIR__ . '/../controllers/' . $controllerName . '.php';
         
         if (file_exists($controllerFile)) {
             require_once $controllerFile;
-            
             if (class_exists($controllerName)) {
                 $controller = new $controllerName();
-                
                 if (method_exists($controller, $method)) {
                     call_user_func_array([$controller, $method], $params);
-                } else {
-                    die("Method $method tidak ditemukan di controller $controllerName");
                 }
-            } else {
-                die("Class $controllerName tidak ditemukan");
             }
-        } else {
-            die("Controller file $controllerFile tidak ditemukan");
         }
-    }
-
-    public function getParams() {
-        return $this->params;
     }
 }
 ?>

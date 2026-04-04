@@ -4,7 +4,8 @@ require_once '../config/database.php';
 header('Content-Type: application/json');
 
 // Cek login
-session_start();
+require_once '../config/session.php';
+startSession(); 
 if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
     echo json_encode([]);
     exit;
